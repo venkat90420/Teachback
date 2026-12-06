@@ -1,0 +1,48 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono {
+    font-family: var(--font-mono);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* React Flow theme integration */
+.react-flow__attribution {
+  display: none;
+}
+
+.dark .react-flow__controls-button {
+  background-color: #151629;
+  border-color: #252642;
+  color: #e2e8f0;
+  fill: #e2e8f0;
+}
+
+.dark .react-flow__controls-button:hover {
+  background-color: #1e203a;
+}
+
+.dark .react-flow__minimap {
+  background-color: #0f101e;
+  border: 1px solid #252642;
+}

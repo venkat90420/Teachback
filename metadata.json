@@ -1,0 +1,6 @@
+{
+  "name": "TeachBack AI",
+  "description": "Don't just learn it. Teach it. Prove it. Reverse learning studio where you teach an adaptive AI student that diagnoses knowledge gaps, challenges misconceptions, and verifies mastery.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
