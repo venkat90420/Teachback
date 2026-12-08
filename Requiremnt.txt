@@ -1,0 +1,196 @@
+================================================================================
+TEACHBACK AI — PRODUCTION & PUBLIC DEPLOYMENT REQUIREMENTS
+================================================================================
+Generated from workspace inspection of TeachBack AI
+Repository root: teachback-ai
+
+--------------------------------------------------------------------------------
+1. PUBLIC WEB LINK & HOSTING ARCHITECTURE
+--------------------------------------------------------------------------------
+- Hosting Type:
+  This is a full-stack Node.js + Express + React SPA application (server.ts
+  serves both /api/* backend routes and the built Vite frontend from dist/).
+  Deploy on a Node.js server or container platform:
+    * Google Cloud Run (recommended for Cloud SQL + Firebase stack)
+    * Render / Railway / Fly.io / DigitalOcean App Platform / VPS
+  Do NOT deploy to a static-only host (such as plain GitHub Pages) unless
+  the Express API is deployed separately with CORS configured.
+
+- Public HTTPS URL & Domain:
+  * A public HTTPS domain is required so Google Sign-In OAuth popups and
+    Bearer auth headers work securely across browsers.
+  * Point DNS (CNAME / A record) if using a custom domain and enable managed
+    TLS/SSL certificates on the host.
+
+- Port Configuration (ACTION NEEDED IN server.ts):
+  * Currently server.ts line 28 hardcodes:
+      const PORT = 3000;
+  * Many cloud hosts (Cloud Run, Render, Railway) inject process.env.PORT
+    dynamically (often 8080). Either configure your host to route traffic
+    to port 3000, or update server.ts to:
+      const PORT = Number(process.env.PORT) || 3000;
+
+- Production Mode Flag:
+  * Set NODE_ENV=production so server.ts serves static assets from dist/
+    instead of running Vite dev middleware.
+
+--------------------------------------------------------------------------------
+2. FIREBASE CONNECTIVITY & GOOGLE AUTHENTICATION
+--------------------------------------------------------------------------------
+- Client & Admin Config File:
+  * src/lib/firebase.ts and src/lib/firebase-admin.ts both load:
+      firebase-applet-config.json
+  * Currently configured project:
+      projectId: "polynomial-odyssey-ppd8p"
+      authDomain: "polynomial-odyssey-ppd8p.firebaseapp.com"
+  * Required Firebase settings (in Firebase Console):
+      1. Enable Authentication -> Sign-in method -> Google.
+      2. Authentication -> Settings -> Authorized domains:
+         Add your public deployment domain (e.g. your-app.run.app,
+         your-app.onrender.com, and any custom domain).
+         Without this, signInWithPopup() in src/context/AuthContext.tsx fails
+         with auth/unauthorized-domain.
+      3. Google Cloud OAuth Consent Screen:
+         Ensure the OAuth consent screen is set to Production (Published) with
+         a valid support email so any public user can sign in with Google.
+
+- Using Your Own Firebase Project (Recommended for Ownership):
+  * Create your own Firebase project + Web App, enable Google Sign-In,
+    and replace firebase-applet-config.json with your own config values:
+      - projectId
+      - appId
+      - apiKey
+      - authDomain
+      - storageBucket
+      - messagingSenderId
+      - oAuthClientId
+
+- Backend Token Verification (src/lib/firebase-admin.ts & src/middleware/auth.ts):
+  * Every /api/* route (except /api/health) requires:
+      Authorization: Bearer <firebase-id-token>
+  * adminAuth.verifyIdToken(token) verifies token signatures using the
+    projectId from firebase-applet-config.json.
+  * Ensure backend firebase-applet-config.json projectId matches the frontend.
+  * If expanding firebase-admin beyond verifyIdToken() (e.g., user management),
+    configure a Firebase Service Account (GOOGLE_APPLICATION_CREDENTIALS).
+
+--------------------------------------------------------------------------------
+3. GEMINI AI API KEY & QUOTA
+--------------------------------------------------------------------------------
+- Required API Key:
+  * server/ai-agent.ts initializes GoogleGenAI using:
+      process.env.GEMINI_API_KEY
+  * Set GEMINI_API_KEY in your hosting platform's secret/environment store
+    (NEVER commit real keys into git or .env.example).
+
+- Model & API Access (server/ai-agent.ts):
+  * Currently configured model:
+      MODEL_NAME = 'gemini-4-hydrogen'
+    with header:
+      'User-Agent': 'aistudio-build'
+  * Ensure your production GEMINI_API_KEY has access to this model (or update
+    MODEL_NAME to a supported production Gemini model available on your key).
+
+- Production Billing & Quota:
+  * Endpoints calling Gemini:
+      - POST /api/sessions (topic, text, or PDF up to 10 MB / 16 MB JSON body)
+      - POST /api/sessions/:id/teach
+      - POST /api/sessions/:id/recover
+      - POST /api/practice/generate
+      - POST /api/practice/evaluate
+  * Enable Google AI / Gemini API billing and monitor rate limits (429 /
+    RESOURCE_EXHAUSTED) for concurrent public users.
+
+--------------------------------------------------------------------------------
+4. POSTGRESQL DATABASE & DRIZZLE SCHEMA
+--------------------------------------------------------------------------------
+- Managed PostgreSQL Instance:
+  * Provision a production PostgreSQL database (e.g. Google Cloud SQL
+    PostgreSQL, Neon, Supabase, Render Postgres, AWS RDS).
+
+- Runtime Database Environment Variables (src/db/index.ts):
+  * SQL_HOST       (Database host / Unix socket / Cloud SQL proxy host)
+  * SQL_DB_NAME    (Database name)
+  * SQL_USER       (App database username)
+  * SQL_PASSWORD   (App database password)
+
+- Schema Push / Migration Environment Variables (src/db/drizzle.config.ts):
+  * SQL_HOST
+  * SQL_DB_NAME
+  * SQL_ADMIN_USER
+  * SQL_ADMIN_PASSWORD
+  * NOTE: There is currently no drizzle/ migrations directory in the repo.
+    Before launching to users, push the tables from src/db/schema.ts
+    (users, learning_sessions, concepts, concept_edges, session_messages,
+    practice_attempts) using:
+      npx drizzle-kit push --config=src/db/drizzle.config.ts
+
+- TLS / SSL Configuration (ACTION CHECK NEEDED):
+  * src/db/index.ts does not pass an `ssl` setting to pg.Pool.
+  * src/db/drizzle.config.ts currently sets `ssl: false`.
+  * If your managed Postgres provider requires SSL over the public network
+    (Neon, Supabase, Render, etc.), update src/db/index.ts and
+    src/db/drizzle.config.ts to enable SSL (not required if connecting via
+    Cloud SQL Auth Proxy or private VPC without SSL).
+
+--------------------------------------------------------------------------------
+5. REQUIRED HOST ENVIRONMENT VARIABLES SUMMARY
+--------------------------------------------------------------------------------
+(.env is gitignored; configure all of these in your deployment platform)
+
+  NODE_ENV=production
+  PORT=3000                       # If updating server.ts to read process.env.PORT
+  GEMINI_API_KEY=<your-production-gemini-api-key>
+  SQL_HOST=<postgres-host>
+  SQL_DB_NAME=<postgres-database-name>
+  SQL_USER=<postgres-app-user>
+  SQL_PASSWORD=<postgres-app-password>
+  SQL_ADMIN_USER=<postgres-admin-user>        # Needed for drizzle-kit push
+  SQL_ADMIN_PASSWORD=<postgres-admin-password> # Needed for drizzle-kit push
+  APP_URL=<https://your-public-domain.com>    # Listed in .env.example/README.md
+
+--------------------------------------------------------------------------------
+6. BUILD, INSTALL & START COMMANDS
+--------------------------------------------------------------------------------
+- Runtime Requirement:
+  * package.json "start" runs `node server.ts`, which relies on Node.js native
+    TypeScript execution (e.g. Node 22.18+ / Node 24; local environment is
+    v24.13.0) OR running via `npx tsx server.ts` / compiled JS.
+- Install Dependencies:
+  * `npm install --legacy-peer-deps` (needed because vite@^8.3.0 has an
+    optional peer requirement for esbuild@^0.27.0||^0.28.0 while package.json
+    and drizzle-kit use esbuild@^0.25.0; alternatively use `bun install` with
+    bun.lock, or align esbuild versions so `npm ci` works cleanly in CI/CD).
+- Type Check:
+  * `npm run lint` (`tsc --noEmit`)
+- Build Frontend:
+  * `npm run build` (`vite build` -> creates dist/ and copies src/assets/ to
+    dist/src/assets/ via vite.config.ts)
+- Start Production Server:
+  * `npm run start` (`node server.ts` with NODE_ENV=production)
+
+--------------------------------------------------------------------------------
+7. PRODUCTION-READINESS HARDENING CHECKLIST (RECOMMENDED CODE/OPS UPDATES)
+--------------------------------------------------------------------------------
+To turn the app from a working deployment into a resilient public product:
+
+  [ ] Dynamic PORT support in server.ts (`Number(process.env.PORT) || 3000`).
+  [ ] Startup env validation: fail fast with a clear log if GEMINI_API_KEY
+      or SQL_* variables are missing on boot.
+  [ ] Database SSL support in src/db/index.ts & src/db/drizzle.config.ts when
+      connecting to managed public PostgreSQL providers.
+  [ ] Deep health check on GET /api/health: verify PostgreSQL connectivity
+      (`SELECT 1`) so load balancers detect DB outages.
+  [ ] Rate limiting (e.g. `express-rate-limit`) on /api/sessions, /teach,
+      /recover, and /practice/* to prevent abuse and unexpected Gemini API bills.
+  [ ] Security headers middleware (e.g. `helmet`, configured cleanly for
+      Firebase Auth popup/Google Fonts).
+  [ ] Graceful shutdown handlers (SIGTERM / SIGINT) to close Express HTTP
+      server and pg.Pool connections cleanly during redeploys.
+  [ ] Dependency lock hygiene: resolve the esbuild/vite peer conflict in
+      package.json so standard `npm ci` runs reproducibly in CI/CD pipelines.
+  [ ] Automated database backups, uptime alerts (/api/health), and structured
+      error logging/monitoring (e.g. Cloud Logging, Sentry).
+  [ ] Keep secrets out of git: .env is ignored, and .env.example must keep
+      only placeholder values.
+================================================================================

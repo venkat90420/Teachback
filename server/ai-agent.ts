@@ -17,6 +17,21 @@ function getAiClient(): GoogleGenAI {
   });
 }
 
+function parseAgentJson<T>(rawText: string | undefined, context: string): T {
+  let cleaned = (rawText ?? '').trim();
+  if (cleaned.startsWith('```')) {
+    cleaned = cleaned.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+  }
+  if (!cleaned) {
+    throw new Error(`Empty response from AI agent during ${context}.`);
+  }
+  try {
+    return JSON.parse(cleaned) as T;
+  } catch (err) {
+    throw new Error(`Invalid JSON response from AI agent during ${context}.`, { cause: err });
+  }
+}
+
 async function withRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promise<T> {
   let lastError: unknown;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
@@ -163,7 +178,7 @@ Decompose "${topic}" into 5-6 interconnected concepts from foundational to appli
     })
   );
 
-  const parsed = JSON.parse((response.text ?? '{}').trim()) as CurriculumInitResult;
+  const parsed = parseAgentJson<CurriculumInitResult>(response.text, 'curriculum initialization');
   if (!parsed.concepts || parsed.concepts.length === 0) {
     throw new Error('Failed to generate concept map from the provided topic.');
   }
@@ -366,7 +381,7 @@ CRITICAL RULES FOR AUTHENTIC ASSESSMENT:
     })
   );
 
-  const parsed = JSON.parse((response.text ?? '{}').trim()) as TurnEvaluationResult;
+  const parsed = parseAgentJson<TurnEvaluationResult>(response.text, 'teaching turn evaluation');
   return parsed;
 }
 
@@ -407,7 +422,12 @@ Provide a vivid intuitive analogy, a concise 3-4 sentence micro-lesson clarifyin
     })
   );
 
-  return JSON.parse((response.text ?? '{}').trim());
+  return parseAgentJson<{
+    analogy: string;
+    microLesson: string;
+    hint: string;
+    reassessmentQuestion: string;
+  }>(response.text, 'recovery lesson generation');
 }
 
 export async function generatePracticeChallenge(params: {
@@ -446,7 +466,10 @@ Keep scenarioContext concise (2-4 sentences) and promptQuestion sharp and unambi
     })
   );
 
-  return JSON.parse((response.text ?? '{}').trim());
+  return parseAgentJson<{
+    promptQuestion: string;
+    scenarioContext: string;
+  }>(response.text, 'practice challenge generation');
 }
 
 export async function evaluatePracticeAnswer(params: {
@@ -496,5 +519,12 @@ Score honestly (0-100) across accuracy, reasoning, and application. Set passed =
     })
   );
 
-  return JSON.parse((response.text ?? '{}').trim());
+  return parseAgentJson<{
+    score: number;
+    passed: boolean;
+    accuracy: number;
+    reasoning: number;
+    application: number;
+    feedback: string;
+  }>(response.text, 'practice answer evaluation');
 }

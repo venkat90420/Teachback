@@ -18,11 +18,21 @@ export const requireAuth = async (
     return res.status(401).json({ error: 'Unauthorized: Missing authentication token.' });
   }
 
-  const token = authHeader.split('Bearer ')[1];
-  try {
-    const decodedToken = await adminAuth.verifyIdToken(token);
-    req.user = decodedToken;
+  const token = authHeader.slice('Bearer '.length).trim();
+  if (!token) {
+    return res.status(401).json({ error: 'Unauthorized: Missing authentication token.' });
+  }
 
+  let decodedToken: DecodedIdToken;
+  try {
+    decodedToken = await adminAuth.verifyIdToken(token);
+    req.user = decodedToken;
+  } catch (error) {
+    console.error('Firebase token verification error:', error);
+    return res.status(401).json({ error: 'Unauthorized: Invalid or expired session token.' });
+  }
+
+  try {
     const dbUser = await getOrCreateUser(
       decodedToken.uid,
       decodedToken.email || `${decodedToken.uid}@teachback.local`,
@@ -32,7 +42,7 @@ export const requireAuth = async (
     req.dbUserId = dbUser.id;
     next();
   } catch (error) {
-    console.error('Authentication or user sync error:', error);
-    return res.status(401).json({ error: 'Unauthorized: Invalid or expired session token.' });
+    console.error('Database user synchronization error:', error);
+    return res.status(500).json({ error: 'Service temporarily unavailable: unable to synchronize user profile.' });
   }
 };

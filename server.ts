@@ -1,10 +1,10 @@
 import 'dotenv/config';
 import express from 'express';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { and, desc, eq } from 'drizzle-orm';
-import { createServer as createViteServer } from 'vite';
-import { db } from './src/db/index.ts';
+import { closePool, db } from './src/db/index.ts';
 import {
   conceptEdges,
   concepts,
@@ -25,8 +25,19 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
-const PORT = 3000;
+const parsedPort = Number(process.env.PORT);
+const PORT = Number.isInteger(parsedPort) && parsedPort > 0 && parsedPort <= 65535 ? parsedPort : 3000;
+const isProduction = process.env.NODE_ENV === 'production';
 
+function getClientErrorMessage(error: unknown, fallback: string): string {
+  if (isProduction) {
+    return fallback;
+  }
+  return error instanceof Error ? error.message : fallback;
+}
+
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
 app.use(express.json({ limit: '16mb' }));
 
 app.get('/api/health', (_req, res) => {
@@ -46,12 +57,12 @@ app.get('/api/dashboard', requireAuth, async (req: AuthRequest, res) => {
     const allConcepts =
       sessions.length > 0
         ? await db.query.concepts.findMany({
-            where: (c, { inArray }) =>
-              inArray(
-                c.sessionId,
-                sessions.map((s) => s.id)
-              ),
-          })
+          where: (c, { inArray }) =>
+            inArray(
+              c.sessionId,
+              sessions.map((s) => s.id)
+            ),
+        })
         : [];
 
     const attempts = await db
@@ -184,8 +195,7 @@ app.post('/api/sessions', requireAuth, async (req: AuthRequest, res) => {
     });
   } catch (error: unknown) {
     console.error('Create session error:', error);
-    const msg = error instanceof Error ? error.message : 'Failed to initialize session.';
-    res.status(500).json({ error: msg });
+    res.status(500).json({ error: getClientErrorMessage(error, 'Failed to initialize session.') });
   }
 });
 
@@ -367,9 +377,9 @@ app.post('/api/sessions/:id/teach', requireAuth, async (req: AuthRequest, res) =
     const conceptAvg =
       assessed.length > 0
         ? Math.round(
-            updatedConcepts.reduce((acc, c) => acc + c.masteryScore, 0) /
-              updatedConcepts.length
-          )
+          updatedConcepts.reduce((acc, c) => acc + c.masteryScore, 0) /
+          updatedConcepts.length
+        )
         : turnScore;
 
     const newCurrentScore =
@@ -441,8 +451,7 @@ app.post('/api/sessions/:id/teach', requireAuth, async (req: AuthRequest, res) =
     });
   } catch (error: unknown) {
     console.error('Teach turn error:', error);
-    const msg = error instanceof Error ? error.message : 'Failed to evaluate explanation.';
-    res.status(500).json({ error: msg });
+    res.status(500).json({ error: getClientErrorMessage(error, 'Failed to evaluate explanation.') });
   }
 });
 
@@ -451,6 +460,9 @@ app.post('/api/sessions/:id/recover', requireAuth, async (req: AuthRequest, res)
   try {
     const userId = req.dbUserId!;
     const sessionId = Number(req.params.id);
+    if (!Number.isInteger(sessionId) || sessionId <= 0) {
+      return res.status(400).json({ error: 'Invalid session ID.' });
+    }
     const { nodeKey } = req.body ?? {};
 
     const [session] = await db
@@ -511,8 +523,7 @@ app.post('/api/sessions/:id/recover', requireAuth, async (req: AuthRequest, res)
     });
   } catch (error: unknown) {
     console.error('Recovery generation error:', error);
-    const msg = error instanceof Error ? error.message : 'Failed to generate recovery guidance.';
-    res.status(500).json({ error: msg });
+    res.status(500).json({ error: getClientErrorMessage(error, 'Failed to generate recovery guidance.') });
   }
 });
 
@@ -530,11 +541,15 @@ app.post('/api/practice/generate', requireAuth, async (req: AuthRequest, res) =>
     let gaps: string[] = [];
     let verifiedSessionId: number | null = null;
 
-    if (sessionId) {
+    if (sessionId !== undefined && sessionId !== null && sessionId !== '') {
+      const parsedSessionId = Number(sessionId);
+      if (!Number.isInteger(parsedSessionId) || parsedSessionId <= 0) {
+        return res.status(400).json({ error: 'Invalid session ID.' });
+      }
       const [session] = await db
         .select()
         .from(learningSessions)
-        .where(and(eq(learningSessions.id, Number(sessionId)), eq(learningSessions.userId, userId)));
+        .where(and(eq(learningSessions.id, parsedSessionId), eq(learningSessions.userId, userId)));
       if (session) {
         verifiedSessionId = session.id;
         resolvedTopic = session.topic;
@@ -576,8 +591,7 @@ app.post('/api/practice/generate', requireAuth, async (req: AuthRequest, res) =>
     res.status(201).json({ attempt });
   } catch (error: unknown) {
     console.error('Practice generate error:', error);
-    const msg = error instanceof Error ? error.message : 'Failed to generate practice challenge.';
-    res.status(500).json({ error: msg });
+    res.status(500).json({ error: getClientErrorMessage(error, 'Failed to generate practice challenge.') });
   }
 });
 
@@ -586,6 +600,10 @@ app.post('/api/practice/evaluate', requireAuth, async (req: AuthRequest, res) =>
   try {
     const userId = req.dbUserId!;
     const { attemptId, userAnswer } = req.body ?? {};
+    const parsedAttemptId = Number(attemptId);
+    if (!Number.isInteger(parsedAttemptId) || parsedAttemptId <= 0) {
+      return res.status(400).json({ error: 'Invalid practice attempt ID.' });
+    }
     const cleanAnswer = typeof userAnswer === 'string' ? userAnswer.trim() : '';
 
     if (!cleanAnswer || cleanAnswer.length < 3) {
@@ -596,7 +614,7 @@ app.post('/api/practice/evaluate', requireAuth, async (req: AuthRequest, res) =>
       .select()
       .from(practiceAttempts)
       .where(
-        and(eq(practiceAttempts.id, Number(attemptId)), eq(practiceAttempts.userId, userId))
+        and(eq(practiceAttempts.id, parsedAttemptId), eq(practiceAttempts.userId, userId))
       );
 
     if (!attempt) {
@@ -677,13 +695,26 @@ app.post('/api/practice/evaluate', requireAuth, async (req: AuthRequest, res) =>
     res.json({ attempt: updatedAttempt });
   } catch (error: unknown) {
     console.error('Practice evaluate error:', error);
-    const msg = error instanceof Error ? error.message : 'Failed to evaluate practice answer.';
-    res.status(500).json({ error: msg });
+    res.status(500).json({ error: getClientErrorMessage(error, 'Failed to evaluate practice answer.') });
   }
 });
 
+app.use('/api', (_req, res) => {
+  res.status(404).json({ error: 'API endpoint not found.' });
+});
+
 async function startServer() {
-  if (process.env.NODE_ENV !== 'production') {
+  if (isProduction) {
+    if (!process.env.GEMINI_API_KEY) {
+      console.warn('Warning: GEMINI_API_KEY is not set; AI endpoints will fail until configured.');
+    }
+    if (!process.env.DATABASE_URL && (!process.env.SQL_HOST || !process.env.SQL_DB_NAME)) {
+      console.warn('Warning: Database environment variables (DATABASE_URL or SQL_HOST/SQL_DB_NAME) are not set.');
+    }
+  }
+
+  if (!isProduction) {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
@@ -691,15 +722,47 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
+    const indexPath = path.join(distDir, 'index.html');
+    if (!fs.existsSync(indexPath)) {
+      throw new Error('Production build missing: dist/index.html not found. Run "npm run build" first.');
+    }
+    app.use(
+      express.static(distDir, {
+        maxAge: '1h',
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      })
+    );
     app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+      res.sendFile(indexPath);
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`TeachBack AI server running on http://0.0.0.0:${PORT}`);
   });
+
+  const shutdown = (signal: string) => {
+    console.log(`Received ${signal}, shutting down TeachBack AI server...`);
+    server.close(async () => {
+      try {
+        await closePool();
+      } catch (err) {
+        console.error('Error closing PostgreSQL pool:', err);
+      } finally {
+        process.exit(0);
+      }
+    });
+  };
+
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
+  process.once('SIGINT', () => shutdown('SIGINT'));
 }
 
-startServer();
+startServer().catch((err) => {
+  console.error('Fatal server startup error:', err);
+  process.exit(1);
+});
