@@ -1,11 +1,10 @@
 {
-  "projectId": "polynomial-odyssey-ppd8p",
-  "appId": "1:366336679238:web:75ac87a9a6b9608dd11947",
-  "apiKey": "AIzaSyDabk5a7dOd-ewksGLq6X7wf-JIgjHmPRg",
-  "authDomain": "polynomial-odyssey-ppd8p.firebaseapp.com",
-  "storageBucket": "polynomial-odyssey-ppd8p.firebasestorage.app",
-  "messagingSenderId": "366336679238",
-  "measurementId": "",
-  "oAuthClientId": "366336679238-4ls9dr1m4hu1lj0k5bkqbdbff9amam8c.apps.googleusercontent.com",
-  "recaptchaSiteKey": ""
+  "projectId": "teachback-5b2ca",
+  "appId": "1:837797106288:web:2dbc03f854b2309a561ab5",
+  "apiKey": "AIzaSyA1TJ71zczayvBr2D-UwaYYBE2VI61NeGs",
+  "authDomain": "teachback-5b2ca.firebaseapp.com",
+  "databaseURL": "https://teachback-5b2ca-default-rtdb.asia-southeast1.firebasedatabase.app",
+  "storageBucket": "teachback-5b2ca.firebasestorage.app",
+  "messagingSenderId": "837797106288",
+  "measurementId": "G-8N7CZM2QLS"
 }
